@@ -1,0 +1,422 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default-deny global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -----------------------------------------------------------------------
+    // Global Hardened Primitives
+    // -----------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && request.auth.token.email == 'ayushamandatabase@gmail.com';
+    }
+
+    function isOwner(ownerId) {
+      return isSignedIn() && request.auth.uid == ownerId;
+    }
+
+    function isOwnerOrAdmin(ownerId) {
+      return isOwner(ownerId) || isAdmin();
+    }
+
+    function isOptStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isReqStr(data, key, maxLen) {
+      return (key in data) && data[key] is string && data[key].size() <= maxLen;
+    }
+
+    function isValidNum(data, key) {
+      return (key in data) && (data[key] is int || data[key] is float);
+    }
+
+    function isOptNum(data, key) {
+      return !(key in data) || (data[key] is int || data[key] is float);
+    }
+
+    // -----------------------------------------------------------------------
+    // Entity Validation Blueprints
+    // -----------------------------------------------------------------------
+    function isValidSettings(data) {
+      return data.keys().hasAll([
+        'ownerId', 'firmName', 'address', 'mobile',
+        'defaultValidityDays', 'defaultGstPercent', 'pricesIncludeGst',
+        'quotePrefix', 'quoteYear', 'nextQuoteSeq', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId', 'appTitle', 'firmName', 'address', 'mobile', 'email',
+        'gstNumber', 'bankName', 'accountName', 'accountNumber', 'ifscCode',
+        'branchName', 'termsAndConditions', 'defaultValidityDays',
+        'defaultGstPercent', 'pricesIncludeGst', 'quotePrefix', 'quoteYear',
+        'nextQuoteSeq', 'preparedByDefault', 'hasSellerLogo', 'hasJaquarLogo',
+        'hasCoverImage', 'updatedAt'
+      ]) &&
+      isValidId(data.ownerId) &&
+      isOptStr(data, 'appTitle', 160) &&
+      isReqStr(data, 'firmName', 160) &&
+      isReqStr(data, 'address', 400) &&
+      isReqStr(data, 'mobile', 40) &&
+      isOptStr(data, 'email', 160) &&
+      isOptStr(data, 'gstNumber', 40) &&
+      isOptStr(data, 'bankName', 140) &&
+      isOptStr(data, 'accountName', 160) &&
+      isOptStr(data, 'accountNumber', 60) &&
+      isOptStr(data, 'ifscCode', 30) &&
+      isOptStr(data, 'branchName', 140) &&
+      isOptStr(data, 'termsAndConditions', 4000) &&
+      isValidNum(data, 'defaultValidityDays') && data.defaultValidityDays >= 1 && data.defaultValidityDays <= 365 &&
+      isValidNum(data, 'defaultGstPercent') && data.defaultGstPercent >= 0 && data.defaultGstPercent <= 50 &&
+      data.pricesIncludeGst is bool &&
+      isReqStr(data, 'quotePrefix', 20) &&
+      isReqStr(data, 'quoteYear', 10) &&
+      isValidNum(data, 'nextQuoteSeq') && data.nextQuoteSeq >= 1 &&
+      isOptStr(data, 'preparedByDefault', 120) &&
+      (!('hasSellerLogo' in data) || data.hasSellerLogo is bool) &&
+      (!('hasJaquarLogo' in data) || data.hasJaquarLogo is bool) &&
+      (!('hasCoverImage' in data) || data.hasCoverImage is bool) &&
+      data.updatedAt == request.time;
+    }
+
+    function isValidBrandAsset(data) {
+      return data.keys().hasAll(['ownerId', 'assetType', 'dataUrl', 'updatedAt']) &&
+      data.keys().hasOnly(['ownerId', 'assetType', 'dataUrl', 'updatedAt']) &&
+      isValidId(data.ownerId) &&
+      data.assetType in ['sellerLogo', 'jaquarLogo', 'coverImage'] &&
+      isReqStr(data, 'dataUrl', 550000) &&
+      data.updatedAt == request.time;
+    }
+
+    function isValidCatalogMeta(data) {
+      return data.keys().hasAll(['ownerId', 'itemCount', 'catalogVersion', 'updatedAt']) &&
+      data.keys().hasOnly(['ownerId', 'itemCount', 'lastImportSource', 'catalogVersion', 'updatedAt']) &&
+      isValidId(data.ownerId) &&
+      isValidNum(data, 'itemCount') && data.itemCount >= 0 &&
+      isOptStr(data, 'lastImportSource', 200) &&
+      isValidNum(data, 'catalogVersion') &&
+      data.updatedAt == request.time;
+    }
+
+    function isValidCatalogItem(data) {
+      return data.keys().hasAll([
+        'ownerId', 'itemCode', 'itemDescription', 'priceOnRequest',
+        'section', 'series', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId', 'itemCode', 'itemDescription', 'mrp', 'priceOnRequest',
+        'brand', 'section', 'series', 'finishCode', 'cataloguePage',
+        'reviewNote', 'imageUrl', 'updatedAt'
+      ]) &&
+      isValidId(data.ownerId) &&
+      isReqStr(data, 'itemCode', 100) &&
+      isReqStr(data, 'itemDescription', 600) &&
+      isOptNum(data, 'mrp') &&
+      data.priceOnRequest is bool &&
+      isOptStr(data, 'brand', 100) &&
+      isReqStr(data, 'section', 120) &&
+      isReqStr(data, 'series', 120) &&
+      isOptStr(data, 'finishCode', 60) &&
+      isOptStr(data, 'cataloguePage', 40) &&
+      isOptStr(data, 'reviewNote', 400) &&
+      isOptStr(data, 'imageUrl', 2048) &&
+      data.updatedAt == request.time;
+    }
+
+    function isValidCustomer(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'phone', 'createdAt', 'updatedAt']) &&
+      data.keys().hasOnly([
+        'ownerId', 'name', 'phone', 'email', 'projectName',
+        'address', 'gstNumber', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.ownerId) &&
+      isReqStr(data, 'name', 160) &&
+      isReqStr(data, 'phone', 40) &&
+      isOptStr(data, 'email', 160) &&
+      isOptStr(data, 'projectName', 200) &&
+      isOptStr(data, 'address', 400) &&
+      isOptStr(data, 'gstNumber', 40) &&
+      data.updatedAt == request.time;
+    }
+
+    function isValidQuotation(data) {
+      return data.keys().hasAll([
+        'ownerId', 'quoteNumber', 'quoteDate', 'validityDays', 'status',
+        'customerName', 'pricesIncludeGst', 'gstPercent', 'grandTotal',
+        'lineCount', 'shareId', 'isPublished', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId', 'quoteNumber', 'quoteDate', 'validityDays', 'preparedBy',
+        'status', 'customerId', 'customerName', 'customerPhone', 'customerEmail',
+        'projectName', 'customerAddress', 'customerGst', 'extraDiscountType',
+        'extraDiscountValue', 'transportCharges', 'installationCharges', 'notes',
+        'pricesIncludeGst', 'gstPercent', 'mrpSubtotal', 'itemDiscountTotal',
+        'extraDiscountAmount', 'taxableAmount', 'gstAmount', 'grandTotal',
+        'lineCount', 'shareId', 'isPublished', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.ownerId) &&
+      isReqStr(data, 'quoteNumber', 60) &&
+      isReqStr(data, 'quoteDate', 30) &&
+      isValidNum(data, 'validityDays') && data.validityDays >= 1 && data.validityDays <= 365 &&
+      isOptStr(data, 'preparedBy', 120) &&
+      data.status in ['Draft', 'Sent', 'Accepted', 'Rejected'] &&
+      isOptStr(data, 'customerId', 128) &&
+      isReqStr(data, 'customerName', 160) &&
+      isOptStr(data, 'customerPhone', 40) &&
+      isOptStr(data, 'customerEmail', 160) &&
+      isOptStr(data, 'projectName', 200) &&
+      isOptStr(data, 'customerAddress', 400) &&
+      isOptStr(data, 'customerGst', 40) &&
+      (!('extraDiscountType' in data) || data.extraDiscountType in ['percent', 'flat']) &&
+      isOptNum(data, 'extraDiscountValue') &&
+      isOptNum(data, 'transportCharges') &&
+      isOptNum(data, 'installationCharges') &&
+      isOptStr(data, 'notes', 2000) &&
+      data.pricesIncludeGst is bool &&
+      isValidNum(data, 'gstPercent') && data.gstPercent >= 0 && data.gstPercent <= 50 &&
+      isOptNum(data, 'mrpSubtotal') &&
+      isOptNum(data, 'itemDiscountTotal') &&
+      isOptNum(data, 'extraDiscountAmount') &&
+      isOptNum(data, 'taxableAmount') &&
+      isOptNum(data, 'gstAmount') &&
+      isValidNum(data, 'grandTotal') && data.grandTotal >= 0 &&
+      isValidNum(data, 'lineCount') && data.lineCount >= 0 && data.lineCount <= 500 &&
+      isValidId(data.shareId) &&
+      data.isPublished is bool &&
+      data.updatedAt == request.time;
+    }
+
+    function isValidQuotationLine(data) {
+      return data.keys().hasAll([
+        'ownerId', 'sortOrder', 'itemCode', 'itemDescription',
+        'unitRate', 'isManualPrice', 'qty', 'discountType',
+        'discountValue', 'netRate', 'lineAmount'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId', 'sortOrder', 'itemCode', 'itemDescription', 'brand',
+        'section', 'series', 'finishCode', 'mrp', 'unitRate', 'isManualPrice',
+        'qty', 'discountType', 'discountValue', 'netRate', 'lineAmount',
+        'note', 'imageThumb'
+      ]) &&
+      isValidId(data.ownerId) &&
+      isValidNum(data, 'sortOrder') &&
+      isReqStr(data, 'itemCode', 100) &&
+      isReqStr(data, 'itemDescription', 600) &&
+      isOptStr(data, 'brand', 100) &&
+      isOptStr(data, 'section', 120) &&
+      isOptStr(data, 'series', 120) &&
+      isOptStr(data, 'finishCode', 60) &&
+      isOptNum(data, 'mrp') &&
+      isValidNum(data, 'unitRate') && data.unitRate >= 0 &&
+      data.isManualPrice is bool &&
+      isValidNum(data, 'qty') && data.qty >= 0 &&
+      data.discountType in ['percent', 'flat'] &&
+      isValidNum(data, 'discountValue') && data.discountValue >= 0 &&
+      isValidNum(data, 'netRate') && data.netRate >= 0 &&
+      isValidNum(data, 'lineAmount') && data.lineAmount >= 0 &&
+      isOptStr(data, 'note', 400) &&
+      isOptStr(data, 'imageThumb', 65000);
+    }
+
+    function isValidPublicQuote(data) {
+      return data.keys().hasAll([
+        'ownerId', 'shareId', 'quoteNumber', 'quoteDate', 'validityDays',
+        'customerName', 'sellerFirmName', 'sellerAddress', 'sellerMobile',
+        'pricesIncludeGst', 'gstPercent', 'grandTotal', 'lineCount', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId', 'shareId', 'quoteNumber', 'quoteDate', 'validityDays',
+        'preparedBy', 'status', 'customerName', 'customerPhone', 'customerEmail',
+        'projectName', 'customerAddress', 'customerGst', 'sellerFirmName',
+        'sellerAddress', 'sellerMobile', 'sellerEmail', 'sellerGst',
+        'bankName', 'accountName', 'accountNumber', 'ifscCode', 'branchName',
+        'termsAndConditions', 'notes', 'extraDiscountType', 'extraDiscountValue',
+        'transportCharges', 'installationCharges', 'pricesIncludeGst', 'gstPercent',
+        'mrpSubtotal', 'itemDiscountTotal', 'extraDiscountAmount', 'taxableAmount',
+        'gstAmount', 'grandTotal', 'lineCount', 'updatedAt'
+      ]) &&
+      isValidId(data.ownerId) &&
+      isValidId(data.shareId) &&
+      isReqStr(data, 'quoteNumber', 60) &&
+      isReqStr(data, 'quoteDate', 30) &&
+      isValidNum(data, 'validityDays') &&
+      isOptStr(data, 'preparedBy', 120) &&
+      (!('status' in data) || data.status in ['Draft', 'Sent', 'Accepted', 'Rejected']) &&
+      isReqStr(data, 'customerName', 160) &&
+      isOptStr(data, 'customerPhone', 40) &&
+      isOptStr(data, 'customerEmail', 160) &&
+      isOptStr(data, 'projectName', 200) &&
+      isOptStr(data, 'customerAddress', 400) &&
+      isOptStr(data, 'customerGst', 40) &&
+      isReqStr(data, 'sellerFirmName', 160) &&
+      isReqStr(data, 'sellerAddress', 400) &&
+      isReqStr(data, 'sellerMobile', 40) &&
+      isOptStr(data, 'sellerEmail', 160) &&
+      isOptStr(data, 'sellerGst', 40) &&
+      isOptStr(data, 'bankName', 140) &&
+      isOptStr(data, 'accountName', 160) &&
+      isOptStr(data, 'accountNumber', 60) &&
+      isOptStr(data, 'ifscCode', 30) &&
+      isOptStr(data, 'branchName', 140) &&
+      isOptStr(data, 'termsAndConditions', 4000) &&
+      isOptStr(data, 'notes', 2000) &&
+      (!('extraDiscountType' in data) || data.extraDiscountType in ['percent', 'flat']) &&
+      isOptNum(data, 'extraDiscountValue') &&
+      isOptNum(data, 'transportCharges') &&
+      isOptNum(data, 'installationCharges') &&
+      data.pricesIncludeGst is bool &&
+      isValidNum(data, 'gstPercent') &&
+      isOptNum(data, 'mrpSubtotal') &&
+      isOptNum(data, 'itemDiscountTotal') &&
+      isOptNum(data, 'extraDiscountAmount') &&
+      isOptNum(data, 'taxableAmount') &&
+      isOptNum(data, 'gstAmount') &&
+      isValidNum(data, 'grandTotal') &&
+      isValidNum(data, 'lineCount') &&
+      data.updatedAt == request.time;
+    }
+
+    // -----------------------------------------------------------------------
+    // Collection Rules
+    // -----------------------------------------------------------------------
+    match /settings/{ownerId} {
+      allow get: if isValidId(ownerId) && isOwnerOrAdmin(ownerId);
+      allow create: if isValidId(ownerId) && isValidSettings(incoming()) && isOwner(ownerId) && incoming().ownerId == request.auth.uid;
+      allow update: if isValidId(ownerId) && isValidSettings(incoming()) && isOwnerOrAdmin(ownerId) && incoming().ownerId == existing().ownerId;
+      allow delete: if isValidId(ownerId) && isOwnerOrAdmin(ownerId);
+    }
+
+    match /brandAssets/{assetId} {
+      allow get: if isValidId(assetId) && isOwnerOrAdmin(existing().ownerId);
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(assetId) && isValidBrandAsset(incoming()) && incoming().ownerId == request.auth.uid;
+      allow update: if isValidId(assetId) && isValidBrandAsset(incoming()) && isOwnerOrAdmin(existing().ownerId) && incoming().ownerId == existing().ownerId;
+      allow delete: if isValidId(assetId) && isOwnerOrAdmin(existing().ownerId);
+    }
+
+    match /catalogMeta/{ownerId} {
+      allow get: if isValidId(ownerId) && isOwnerOrAdmin(ownerId);
+      allow create: if isValidId(ownerId) && isValidCatalogMeta(incoming()) && isOwner(ownerId) && incoming().ownerId == request.auth.uid;
+      allow update: if isValidId(ownerId) && isValidCatalogMeta(incoming()) && isOwnerOrAdmin(ownerId) && incoming().ownerId == existing().ownerId;
+      allow delete: if isValidId(ownerId) && isOwnerOrAdmin(ownerId);
+    }
+
+    match /catalogItems/{itemId} {
+      allow get: if isValidId(itemId) && isOwnerOrAdmin(existing().ownerId);
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(itemId) && isValidCatalogItem(incoming()) && incoming().ownerId == request.auth.uid;
+      allow update: if isValidId(itemId) && isValidCatalogItem(incoming()) && isOwnerOrAdmin(existing().ownerId) && incoming().ownerId == existing().ownerId;
+      allow delete: if isValidId(itemId) && isOwnerOrAdmin(existing().ownerId);
+    }
+
+    match /customers/{customerId} {
+      allow get: if isValidId(customerId) && isOwnerOrAdmin(existing().ownerId);
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(customerId) && isValidCustomer(incoming()) && incoming().ownerId == request.auth.uid && incoming().createdAt == request.time;
+      allow update: if isValidId(customerId) && isValidCustomer(incoming()) && isOwnerOrAdmin(existing().ownerId) && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'email', 'projectName', 'address', 'gstNumber', 'updatedAt']);
+      allow delete: if isValidId(customerId) && isOwnerOrAdmin(existing().ownerId);
+    }
+
+    match /quotations/{quoteId} {
+      allow get: if isValidId(quoteId) && isOwnerOrAdmin(existing().ownerId);
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(quoteId) && isValidQuotation(incoming()) && incoming().ownerId == request.auth.uid && incoming().createdAt == request.time;
+      allow update: if isValidId(quoteId) && isValidQuotation(incoming()) && isOwnerOrAdmin(existing().ownerId) && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt && (
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'quoteNumber', 'quoteDate', 'validityDays', 'preparedBy', 'status',
+          'customerId', 'customerName', 'customerPhone', 'customerEmail',
+          'projectName', 'customerAddress', 'customerGst', 'extraDiscountType',
+          'extraDiscountValue', 'transportCharges', 'installationCharges', 'notes',
+          'pricesIncludeGst', 'gstPercent', 'mrpSubtotal', 'itemDiscountTotal',
+          'extraDiscountAmount', 'taxableAmount', 'gstAmount', 'grandTotal',
+          'lineCount', 'shareId', 'isPublished', 'updatedAt'
+        ])
+      );
+      allow delete: if isValidId(quoteId) && isOwnerOrAdmin(existing().ownerId);
+
+      match /lines/{lineId} {
+        allow get: if isValidId(quoteId) && isValidId(lineId) &&
+          isOwnerOrAdmin(get(/databases/$(database)/documents/quotations/$(quoteId)).data.ownerId);
+        allow list: if isSignedIn() &&
+          isOwnerOrAdmin(get(/databases/$(database)/documents/quotations/$(quoteId)).data.ownerId);
+        allow create: if isValidId(quoteId) && isValidId(lineId) && isValidQuotationLine(incoming()) &&
+          incoming().ownerId == request.auth.uid &&
+          isOwnerOrAdmin(get(/databases/$(database)/documents/quotations/$(quoteId)).data.ownerId);
+        allow update: if isValidId(quoteId) && isValidId(lineId) && isValidQuotationLine(incoming()) &&
+          incoming().ownerId == existing().ownerId &&
+          isOwnerOrAdmin(get(/databases/$(database)/documents/quotations/$(quoteId)).data.ownerId);
+        allow delete: if isValidId(quoteId) && isValidId(lineId) &&
+          isOwnerOrAdmin(get(/databases/$(database)/documents/quotations/$(quoteId)).data.ownerId);
+      }
+    }
+
+    // Public read-only shareable quotations: NO list allowed on top-level collection
+    // Only holders of the exact unguessable shareId URL can read a single snapshot.
+    match /publicQuotes/{shareId} {
+      allow get: if isValidId(shareId);
+      allow create: if isValidId(shareId) && isValidPublicQuote(incoming()) && incoming().ownerId == request.auth.uid && incoming().shareId == shareId;
+      allow update: if isSignedIn() && isValidId(shareId) && isValidPublicQuote(incoming()) && isOwnerOrAdmin(existing().ownerId) && incoming().ownerId == existing().ownerId && incoming().shareId == shareId && (
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'quoteNumber', 'quoteDate', 'validityDays', 'preparedBy', 'status',
+          'customerName', 'customerPhone', 'customerEmail', 'projectName',
+          'customerAddress', 'customerGst', 'sellerFirmName', 'sellerAddress',
+          'sellerMobile', 'sellerEmail', 'sellerGst', 'bankName', 'accountName',
+          'accountNumber', 'ifscCode', 'branchName', 'termsAndConditions',
+          'notes', 'extraDiscountType', 'extraDiscountValue', 'transportCharges',
+          'installationCharges', 'pricesIncludeGst', 'gstPercent', 'mrpSubtotal',
+          'itemDiscountTotal', 'extraDiscountAmount', 'taxableAmount', 'gstAmount',
+          'grandTotal', 'lineCount', 'updatedAt'
+        ])
+      );
+      allow delete: if isValidId(shareId) && isOwnerOrAdmin(existing().ownerId);
+
+      match /lines/{lineId} {
+        allow get: if isValidId(shareId) && isValidId(lineId) &&
+          exists(/databases/$(database)/documents/publicQuotes/$(shareId));
+        allow list: if exists(/databases/$(database)/documents/publicQuotes/$(shareId));
+        allow create: if isValidId(shareId) && isValidId(lineId) && isValidQuotationLine(incoming()) &&
+          incoming().ownerId == request.auth.uid &&
+          isOwnerOrAdmin(get(/databases/$(database)/documents/publicQuotes/$(shareId)).data.ownerId);
+        allow update: if isValidId(shareId) && isValidId(lineId) && isValidQuotationLine(incoming()) &&
+          incoming().ownerId == existing().ownerId &&
+          isOwnerOrAdmin(get(/databases/$(database)/documents/publicQuotes/$(shareId)).data.ownerId);
+        allow delete: if isValidId(shareId) && isValidId(lineId) &&
+          isOwnerOrAdmin(get(/databases/$(database)/documents/publicQuotes/$(shareId)).data.ownerId);
+      }
+
+      match /assets/{assetId} {
+        allow get: if isValidId(shareId) && isValidId(assetId) &&
+          exists(/databases/$(database)/documents/publicQuotes/$(shareId));
+        allow list: if exists(/databases/$(database)/documents/publicQuotes/$(shareId));
+        allow create: if isValidId(shareId) && isValidId(assetId) && isValidBrandAsset(incoming()) &&
+          incoming().ownerId == request.auth.uid &&
+          isOwnerOrAdmin(get(/databases/$(database)/documents/publicQuotes/$(shareId)).data.ownerId);
+        allow update: if isValidId(shareId) && isValidId(assetId) && isValidBrandAsset(incoming()) &&
+          incoming().ownerId == existing().ownerId &&
+          isOwnerOrAdmin(get(/databases/$(database)/documents/publicQuotes/$(shareId)).data.ownerId);
+        allow delete: if isValidId(shareId) && isValidId(assetId) &&
+          isOwnerOrAdmin(get(/databases/$(database)/documents/publicQuotes/$(shareId)).data.ownerId);
+      }
+    }
+  }
+}

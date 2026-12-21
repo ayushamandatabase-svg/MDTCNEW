@@ -1,0 +1,253 @@
+{
+  "entities": {
+    "CompanySettings": {
+      "title": "CompanySettings",
+      "description": "Seller profile, GST defaults, numbering format, bank details, and default terms & conditions for quotations.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "appTitle": { "type": "string", "maxLength": 160 },
+        "firmName": { "type": "string", "maxLength": 160 },
+        "address": { "type": "string", "maxLength": 400 },
+        "mobile": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 160 },
+        "gstNumber": { "type": "string", "maxLength": 40 },
+        "bankName": { "type": "string", "maxLength": 140 },
+        "accountName": { "type": "string", "maxLength": 160 },
+        "accountNumber": { "type": "string", "maxLength": 60 },
+        "ifscCode": { "type": "string", "maxLength": 30 },
+        "branchName": { "type": "string", "maxLength": 140 },
+        "termsAndConditions": { "type": "string", "maxLength": 4000 },
+        "defaultValidityDays": { "type": "number" },
+        "defaultGstPercent": { "type": "number" },
+        "pricesIncludeGst": { "type": "boolean" },
+        "quotePrefix": { "type": "string", "maxLength": 20 },
+        "quoteYear": { "type": "string", "maxLength": 10 },
+        "nextQuoteSeq": { "type": "number" },
+        "preparedByDefault": { "type": "string", "maxLength": 120 },
+        "hasSellerLogo": { "type": "boolean" },
+        "hasJaquarLogo": { "type": "boolean" },
+        "hasCoverImage": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "firmName", "address", "mobile", "defaultValidityDays", "defaultGstPercent", "pricesIncludeGst", "quotePrefix", "quoteYear", "nextQuoteSeq", "updatedAt"]
+    },
+    "BrandAsset": {
+      "title": "BrandAsset",
+      "description": "Compressed brand logo or A4 cover background image stored separately to keep settings lightweight.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assetType": { "type": "string", "enum": ["sellerLogo", "jaquarLogo", "coverImage"] },
+        "dataUrl": { "type": "string", "maxLength": 550000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "assetType", "dataUrl", "updatedAt"]
+    },
+    "CatalogMeta": {
+      "title": "CatalogMeta",
+      "description": "Sync metadata for the owner's item catalogue cache.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemCount": { "type": "number" },
+        "lastImportSource": { "type": "string", "maxLength": 200 },
+        "catalogVersion": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "itemCount", "catalogVersion", "updatedAt"]
+    },
+    "CatalogItem": {
+      "title": "CatalogItem",
+      "description": "Jaquar bathroom or sanitaryware product row imported from Excel or added manually.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemCode": { "type": "string", "maxLength": 100 },
+        "itemDescription": { "type": "string", "maxLength": 600 },
+        "mrp": { "type": "number" },
+        "priceOnRequest": { "type": "boolean" },
+        "brand": { "type": "string", "maxLength": 100 },
+        "section": { "type": "string", "maxLength": 120 },
+        "series": { "type": "string", "maxLength": 120 },
+        "finishCode": { "type": "string", "maxLength": 60 },
+        "cataloguePage": { "type": "string", "maxLength": 40 },
+        "reviewNote": { "type": "string", "maxLength": 400 },
+        "imageUrl": { "type": "string", "maxLength": 2048 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "itemCode", "itemDescription", "priceOnRequest", "section", "series", "updatedAt"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "Saved buyer profile with contact and optional GST details.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 160 },
+        "projectName": { "type": "string", "maxLength": 200 },
+        "address": { "type": "string", "maxLength": 400 },
+        "gstNumber": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "phone", "createdAt", "updatedAt"]
+    },
+    "Quotation": {
+      "title": "Quotation",
+      "description": "Saved estimate header with customer details, charges, totals, and share token.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "quoteNumber": { "type": "string", "maxLength": 60 },
+        "quoteDate": { "type": "string", "maxLength": 30 },
+        "validityDays": { "type": "number" },
+        "preparedBy": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["Draft", "Sent", "Accepted", "Rejected"] },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 160 },
+        "customerPhone": { "type": "string", "maxLength": 40 },
+        "customerEmail": { "type": "string", "maxLength": 160 },
+        "projectName": { "type": "string", "maxLength": 200 },
+        "customerAddress": { "type": "string", "maxLength": 400 },
+        "customerGst": { "type": "string", "maxLength": 40 },
+        "extraDiscountType": { "type": "string", "enum": ["percent", "flat"] },
+        "extraDiscountValue": { "type": "number" },
+        "transportCharges": { "type": "number" },
+        "installationCharges": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "pricesIncludeGst": { "type": "boolean" },
+        "gstPercent": { "type": "number" },
+        "mrpSubtotal": { "type": "number" },
+        "itemDiscountTotal": { "type": "number" },
+        "extraDiscountAmount": { "type": "number" },
+        "taxableAmount": { "type": "number" },
+        "gstAmount": { "type": "number" },
+        "grandTotal": { "type": "number" },
+        "lineCount": { "type": "number" },
+        "shareId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "isPublished": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "quoteNumber", "quoteDate", "validityDays", "status", "customerName", "pricesIncludeGst", "gstPercent", "grandTotal", "lineCount", "shareId", "isPublished", "createdAt", "updatedAt"]
+    },
+    "QuotationLine": {
+      "title": "QuotationLine",
+      "description": "Individual product line item inside a quotation subcollection.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sortOrder": { "type": "number" },
+        "itemCode": { "type": "string", "maxLength": 100 },
+        "itemDescription": { "type": "string", "maxLength": 600 },
+        "brand": { "type": "string", "maxLength": 100 },
+        "section": { "type": "string", "maxLength": 120 },
+        "series": { "type": "string", "maxLength": 120 },
+        "finishCode": { "type": "string", "maxLength": 60 },
+        "mrp": { "type": "number" },
+        "unitRate": { "type": "number" },
+        "isManualPrice": { "type": "boolean" },
+        "qty": { "type": "number" },
+        "discountType": { "type": "string", "enum": ["percent", "flat"] },
+        "discountValue": { "type": "number" },
+        "netRate": { "type": "number" },
+        "lineAmount": { "type": "number" },
+        "note": { "type": "string", "maxLength": 400 },
+        "imageThumb": { "type": "string", "maxLength": 65000 }
+      },
+      "required": ["ownerId", "sortOrder", "itemCode", "itemDescription", "unitRate", "isManualPrice", "qty", "discountType", "discountValue", "netRate", "lineAmount"]
+    },
+    "PublicQuote": {
+      "title": "PublicQuote",
+      "description": "Shareable read-only snapshot of an estimate accessed solely by its unguessable shareId URL.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "shareId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "quoteNumber": { "type": "string", "maxLength": 60 },
+        "quoteDate": { "type": "string", "maxLength": 30 },
+        "validityDays": { "type": "number" },
+        "preparedBy": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["Draft", "Sent", "Accepted", "Rejected"] },
+        "customerName": { "type": "string", "maxLength": 160 },
+        "customerPhone": { "type": "string", "maxLength": 40 },
+        "customerEmail": { "type": "string", "maxLength": 160 },
+        "projectName": { "type": "string", "maxLength": 200 },
+        "customerAddress": { "type": "string", "maxLength": 400 },
+        "customerGst": { "type": "string", "maxLength": 40 },
+        "sellerFirmName": { "type": "string", "maxLength": 160 },
+        "sellerAddress": { "type": "string", "maxLength": 400 },
+        "sellerMobile": { "type": "string", "maxLength": 40 },
+        "sellerEmail": { "type": "string", "maxLength": 160 },
+        "sellerGst": { "type": "string", "maxLength": 40 },
+        "bankName": { "type": "string", "maxLength": 140 },
+        "accountName": { "type": "string", "maxLength": 160 },
+        "accountNumber": { "type": "string", "maxLength": 60 },
+        "ifscCode": { "type": "string", "maxLength": 30 },
+        "branchName": { "type": "string", "maxLength": 140 },
+        "termsAndConditions": { "type": "string", "maxLength": 4000 },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "extraDiscountType": { "type": "string", "enum": ["percent", "flat"] },
+        "extraDiscountValue": { "type": "number" },
+        "transportCharges": { "type": "number" },
+        "installationCharges": { "type": "number" },
+        "pricesIncludeGst": { "type": "boolean" },
+        "gstPercent": { "type": "number" },
+        "mrpSubtotal": { "type": "number" },
+        "itemDiscountTotal": { "type": "number" },
+        "extraDiscountAmount": { "type": "number" },
+        "taxableAmount": { "type": "number" },
+        "gstAmount": { "type": "number" },
+        "grandTotal": { "type": "number" },
+        "lineCount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "shareId", "quoteNumber", "quoteDate", "validityDays", "customerName", "sellerFirmName", "sellerAddress", "sellerMobile", "pricesIncludeGst", "gstPercent", "grandTotal", "lineCount", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/settings/{ownerId}": {
+      "schema": { "$ref": "CompanySettings" },
+      "description": "Seller profile, GST settings, bank details, and quotation numbering state."
+    },
+    "/brandAssets/{assetId}": {
+      "schema": { "$ref": "BrandAsset" },
+      "description": "Compressed brand logo and cover background images."
+    },
+    "/catalogMeta/{ownerId}": {
+      "schema": { "$ref": "CatalogMeta" },
+      "description": "Item catalogue version and import summary."
+    },
+    "/catalogItems/{itemId}": {
+      "schema": { "$ref": "CatalogItem" },
+      "description": "Product catalogue rows for Jaquar items."
+    },
+    "/customers/{customerId}": {
+      "schema": { "$ref": "Customer" },
+      "description": "Saved customer contact records."
+    },
+    "/quotations/{quoteId}": {
+      "schema": { "$ref": "Quotation" },
+      "description": "Saved quotation headers."
+    },
+    "/quotations/{quoteId}/lines/{lineId}": {
+      "schema": { "$ref": "QuotationLine" },
+      "description": "Quotation product line items with embedded thumbnails."
+    },
+    "/publicQuotes/{shareId}": {
+      "schema": { "$ref": "PublicQuote" },
+      "description": "Public read-only quotation snapshot keyed by unguessable shareId."
+    },
+    "/publicQuotes/{shareId}/lines/{lineId}": {
+      "schema": { "$ref": "QuotationLine" },
+      "description": "Line items for a publicly shared quotation."
+    },
+    "/publicQuotes/{shareId}/assets/{assetId}": {
+      "schema": { "$ref": "BrandAsset" },
+      "description": "Brand logo and cover image snapshot for a publicly shared quotation."
+    }
+  }
+}

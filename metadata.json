@@ -1,0 +1,6 @@
+{
+  "name": "Mathura Dass Trading Company Quotation Manager",
+  "description": "Mobile-first Jaquar bathware quotation and estimate manager for Mathura Dass Trading Company, Khurja, with Excel catalogue import, ZIP image matching, A4 PDF estimates, and WhatsApp sharing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" rx="96" fill="#0F1B2D" />
+  <rect x="34" y="34" width="444" height="444" rx="70" fill="none" stroke="#B89352" stroke-width="6" stroke-opacity="0.85" />
+  <rect x="52" y="52" width="408" height="408" rx="56" fill="none" stroke="#B89352" stroke-width="2" stroke-opacity="0.35" />
+
+  <!-- Top Gold Accent Bar -->
+  <line x1="176" y1="128" x2="336" y2="128" stroke="#CCA96B" stroke-width="5" stroke-linecap="round" />
+  <polygon points="256,102 268,114 256,126 244,114" fill="#CCA96B" />
+
+  <!-- Geometric Monogram: M -->
+  <path
+    d="M118 338V194h28l48 86 48-86h28v144h-28v-96l-36 64h-24l-36-64v96h-28z"
+    fill="#FFFFFF"
+  />
+  <!-- Geometric Monogram: D -->
+  <path
+    d="M294 194h54c46 0 74 28 74 72s-28 72-74 72h-54V194zm28 24v96h24c30 0 47-18 47-48s-17-48-47-48h-24z"
+    fill="#CCA96B"
+  />
+
+  <!-- Bottom Accent Bar -->
+  <line x1="138" y1="380" x2="374" y2="380" stroke="#B89352" stroke-width="4" stroke-linecap="round" stroke-opacity="0.9" />
+  <circle cx="256" cy="404" r="7" fill="#CCA96B" />
+  <circle cx="224" cy="404" r="4" fill="#B89352" fill-opacity="0.7" />
+  <circle cx="288" cy="404" r="4" fill="#B89352" fill-opacity="0.7" />
+</svg>
