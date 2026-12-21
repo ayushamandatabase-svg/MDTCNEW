@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Download,
@@ -16,7 +16,7 @@ import {
   formatDateIndian,
   formatINR,
 } from '../lib/format';
-import { generateEstimatePdf } from '../lib/pdfGenerator';
+import { type GeneratedPdfResult, generateEstimatePdf } from '../lib/pdfGenerator';
 import {
   DEFAULT_COVER_IMAGE,
   type BrandAssets,
@@ -48,17 +48,53 @@ export function EstimatePreviewView({
 }: EstimatePreviewViewProps) {
   const [generatingPdf, setGeneratingPdf] = useState(false);
   const [sharingWa, setSharingWa] = useState(false);
+  const [cachedPdf, setCachedPdf] = useState<GeneratedPdfResult | null>(null);
+  const [preparingCache, setPreparingCache] = useState(true);
+  const [shareHint, setShareHint] = useState<string>('');
 
   const dealerLogos = useMemo(() => getDealerBrandLogos(), []);
   const jaquarLogoSrc = brandAssets.jaquarLogo || dealerLogos.jaquar;
   const coverSrc = brandAssets.coverImage || DEFAULT_COVER_IMAGE;
   const validUntil = addDaysFormatted(estimate.quoteDate, estimate.validityDays);
   const waPhone = cleanWhatsAppPhone(estimate.customerPhone);
+  const isInIframe = typeof window !== 'undefined' && window.self !== window.top;
 
-  const canShareFiles =
-    typeof navigator !== 'undefined' &&
-    typeof navigator.share === 'function' &&
-    typeof navigator.canShare === 'function';
+  // Pre-build the PDF in the background so navigator.share({ files }) fires
+  // instantaneously inside the user tap gesture (required by Android/iOS browsers).
+  useEffect(() => {
+    let cancelled = false;
+    setPreparingCache(true);
+    generateEstimatePdf(estimate, lines, brandAssets, imageMap)
+      .then((res) => {
+        if (!cancelled) setCachedPdf(res);
+      })
+      .catch(() => {
+        if (!cancelled) setCachedPdf(null);
+      })
+      .finally(() => {
+        if (!cancelled) setPreparingCache(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [estimate, lines, brandAssets, imageMap]);
+
+  const supportsFileShare = useMemo(() => {
+    if (
+      isInIframe ||
+      typeof navigator === 'undefined' ||
+      typeof navigator.share !== 'function' ||
+      typeof navigator.canShare !== 'function'
+    ) {
+      return false;
+    }
+    try {
+      const probe = cachedPdf?.file || new File(['pdf'], 'estimate.pdf', { type: 'application/pdf' });
+      return navigator.canShare({ files: [probe] });
+    } catch {
+      return false;
+    }
+  }, [cachedPdf, isInIframe]);
 
   const notify = (msg: string, tone: 'info' | 'success' | 'error' = 'info') => {
     if (onNotify) onNotify(msg, tone);
@@ -85,23 +121,24 @@ export function EstimatePreviewView({
       `• Grand Total: *${formatINR(estimate.grandTotal)}*`,
       `• Valid Until: ${validUntil}`,
       '',
-      `Estimate PDF is ready to attach above.`,
       `For any query, call us at ${estimate.sellerMobile}.`,
     ]
       .filter((line) => line !== '')
       .join('\n');
 
+  const getOrBuildPdf = async (): Promise<GeneratedPdfResult> => {
+    if (cachedPdf) return cachedPdf;
+    const built = await generateEstimatePdf(estimate, lines, brandAssets, imageMap);
+    setCachedPdf(built);
+    return built;
+  };
+
   const handleDownloadPdf = async () => {
     setGeneratingPdf(true);
     try {
-      const { blob, filename } = await generateEstimatePdf(
-        estimate,
-        lines,
-        brandAssets,
-        imageMap
-      );
-      triggerPdfDownload(blob, filename);
-      notify(`Downloaded ${filename}`, 'success');
+      const pdf = await getOrBuildPdf();
+      triggerPdfDownload(pdf.blob, pdf.filename);
+      notify(`Downloaded ${pdf.filename}`, 'success');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'PDF generation failed.', 'error');
     } finally {
@@ -109,15 +146,86 @@ export function EstimatePreviewView({
     }
   };
 
-  // Opens exact unsaved customer WhatsApp chat directly & downloads PDF ready to attach
-  const handleDirectWhatsApp = async () => {
+  // Primary: Shares ONLY the real PDF file via Web Share API so WhatsApp never drops the PDF!
+  const handleSharePdf = async () => {
+    setShareHint('');
+    if (isInIframe) {
+      try {
+        const pdf = await getOrBuildPdf();
+        triggerPdfDownload(pdf.blob, pdf.filename);
+      } catch {
+        // ignore
+      }
+      setShareHint(
+        'Preview window ke andar browser PDF share block karta hai. PDF download ho gayi hai — direct WhatsApp PDF share ke liye Vercel link phone ke Chrome mein kholen.'
+      );
+      notify('PDF downloaded. Direct share ke liye live Vercel link Chrome mein kholen.', 'info');
+      return;
+    }
+
+    // Best-effort: copy summary text so user can optionally paste it right after attaching PDF
+    const waText = buildWaSummaryText();
+    navigator.clipboard?.writeText(waText).catch(() => {});
+
+    // Instant synchronous share using pre-built PDF file (files ONLY — no competing text field!)
+    if (cachedPdf && supportsFileShare) {
+      setSharingWa(true);
+      try {
+        await navigator.share({
+          files: [cachedPdf.file],
+        });
+        notify('PDF shared successfully!', 'success');
+        return;
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') {
+          return;
+        }
+        setShareHint(
+          'Is browser ne direct PDF share reject kiya — neeche PDF download ho gayi hai. WhatsApp khol kar 📎 → Document se bhej dein.'
+        );
+      } finally {
+        setSharingWa(false);
+      }
+    }
+
+    // Honest fallback: download PDF ONLY (never silently open text-only wa.me and fool the user)
+    setSharingWa(true);
+    try {
+      const pdf = await getOrBuildPdf();
+      if (!isInIframe && supportsFileShare) {
+        try {
+          await navigator.share({ files: [pdf.file] });
+          notify('PDF shared successfully!', 'success');
+          return;
+        } catch (err) {
+          if (err instanceof Error && err.name === 'AbortError') {
+            return;
+          }
+        }
+      }
+      triggerPdfDownload(pdf.blob, pdf.filename);
+      setShareHint(
+        'PDF file download ho gayi hai! Is browser/device par direct PDF attach allow nahi hai — WhatsApp kholen → 📎 → Document mein jaakar "' +
+          pdf.filename +
+          '" bhej dein.'
+      );
+      notify(`Downloaded ${pdf.filename} — WhatsApp mein 📎 Document se bhejein.`, 'info');
+    } catch {
+      notify('Could not generate PDF. Please try again.', 'error');
+    } finally {
+      setSharingWa(false);
+    }
+  };
+
+  // Secondary: Opens exact unsaved customer WhatsApp chat directly & downloads PDF ready to attach
+  const handleDirectWhatsAppChat = async () => {
     setSharingWa(true);
     const waText = buildWaSummaryText();
     try {
-      const { blob, filename } = await generateEstimatePdf(estimate, lines, brandAssets, imageMap);
-      triggerPdfDownload(blob, filename);
+      const pdf = await getOrBuildPdf();
+      triggerPdfDownload(pdf.blob, pdf.filename);
     } catch {
-      // still open WhatsApp chat even if download fails
+      // still open chat
     }
 
     const waUrl = waPhone
@@ -131,38 +239,11 @@ export function EstimatePreviewView({
     link.click();
     document.body.removeChild(link);
 
-    notify(
-      waPhone
-        ? 'PDF downloaded — attach it directly in the opened WhatsApp chat.'
-        : 'PDF downloaded — choose a contact in WhatsApp and attach the PDF.',
-      'success'
+    setShareHint(
+      'Customer chat khul gaya hai (bina number save kiye) aur PDF download ho gayi hai. Chat mein 📎 → Document se PDF attach kar dein.'
     );
+    notify('PDF downloaded & WhatsApp chat opened — attach PDF via 📎 Document.', 'success');
     setSharingWa(false);
-  };
-
-  // Mobile native PDF file share sheet (attaches PDF directly to WhatsApp)
-  const handleNativeSharePdf = async () => {
-    setSharingWa(true);
-    const waText = buildWaSummaryText();
-    try {
-      const { file } = await generateEstimatePdf(estimate, lines, brandAssets, imageMap);
-      if (canShareFiles && navigator.canShare({ files: [file] })) {
-        await navigator.share({
-          title: `Quotation ${estimate.quoteNumber}`,
-          text: waText,
-          files: [file],
-        });
-        notify('PDF shared successfully.', 'success');
-      } else {
-        notify('Direct file share not supported on this browser — use WhatsApp PDF.', 'info');
-      }
-    } catch (err) {
-      if (!(err instanceof Error && err.name === 'AbortError')) {
-        notify('Could not open share sheet. Use WhatsApp PDF button instead.', 'error');
-      }
-    } finally {
-      setSharingWa(false);
-    }
   };
 
   const hasBank = Boolean(
@@ -172,79 +253,96 @@ export function EstimatePreviewView({
   return (
     <div className={`min-h-screen ${isPublicView ? 'bg-[#EAEAE5] py-4 sm:py-8 px-2 sm:px-6' : 'pb-24 lg:pb-12'}`}>
       {/* Action Toolbar */}
-      <div className="no-print max-w-[210mm] mx-auto mb-4 bg-white border border-slate-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2.5 shadow-sm">
-        <div className="flex items-center gap-2">
-          {!isPublicView && onBack && (
+      <div className="no-print max-w-[210mm] mx-auto mb-4 bg-white border border-slate-200 rounded-xl p-3 space-y-2 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2">
+            {!isPublicView && onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                className="min-h-[40px] px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                Back
+              </button>
+            )}
+            {!isPublicView && onEdit && (
+              <button
+                type="button"
+                onClick={onEdit}
+                className="min-h-[40px] px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                Edit
+              </button>
+            )}
+            {isPublicView && (
+              <div className="px-1">
+                <p className="font-mono text-xs font-semibold text-[#0F1B2D]">{estimate.quoteNumber}</p>
+                <p className="text-[11px] text-slate-500">Read-only estimate view</p>
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={onBack}
-              className="min-h-[40px] px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5 whitespace-nowrap"
+              onClick={() => window.print()}
+              className="hidden sm:inline-flex min-h-[40px] px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 items-center gap-1.5 whitespace-nowrap"
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              Back
+              <Printer className="w-3.5 h-3.5" />
+              Print
             </button>
-          )}
-          {!isPublicView && onEdit && (
             <button
               type="button"
-              onClick={onEdit}
-              className="min-h-[40px] px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5 whitespace-nowrap"
+              onClick={handleDownloadPdf}
+              disabled={generatingPdf}
+              className="min-h-[40px] px-3.5 py-1.5 rounded-lg bg-[#0F1B2D] text-white text-xs font-medium hover:bg-[#182942] inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60"
             >
-              <Edit3 className="w-3.5 h-3.5" />
-              Edit
+              <Download className="w-3.5 h-3.5 text-[#CCA96B]" />
+              {generatingPdf ? 'Saving...' : 'Download PDF'}
             </button>
-          )}
-          {isPublicView && (
-            <div className="px-1">
-              <p className="font-mono text-xs font-semibold text-[#0F1B2D]">{estimate.quoteNumber}</p>
-              <p className="text-[11px] text-slate-500">Read-only estimate view</p>
-            </div>
-          )}
+            {waPhone && (
+              <button
+                type="button"
+                onClick={handleDirectWhatsAppChat}
+                disabled={sharingWa}
+                className="min-h-[40px] px-3 py-1.5 rounded-lg border border-[#16A34A]/50 bg-[#16A34A]/5 text-[#15803D] text-xs font-medium hover:bg-[#16A34A]/10 inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60"
+                title="Open customer WhatsApp chat directly without saving contact"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                Open Chat
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleSharePdf}
+              disabled={sharingWa || preparingCache}
+              className="min-h-[40px] px-4 py-1.5 rounded-lg bg-[#16A34A] text-white text-xs font-semibold hover:bg-[#15803D] inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              {preparingCache
+                ? 'Preparing PDF...'
+                : sharingWa
+                  ? 'Sharing...'
+                  : 'Share PDF'}
+            </button>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="hidden sm:inline-flex min-h-[40px] px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 items-center gap-1.5 whitespace-nowrap"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            Print
-          </button>
-          <button
-            type="button"
-            onClick={handleDownloadPdf}
-            disabled={generatingPdf}
-            className="min-h-[40px] px-3.5 py-1.5 rounded-lg bg-[#0F1B2D] text-white text-xs font-medium hover:bg-[#182942] inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60"
-          >
-            <Download className="w-3.5 h-3.5 text-[#CCA96B]" />
-            {generatingPdf ? 'Preparing PDF...' : 'Download PDF'}
-          </button>
-          {canShareFiles && (
-            <button
-              type="button"
-              onClick={handleNativeSharePdf}
-              disabled={sharingWa}
-              className="sm:hidden min-h-[40px] px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-[#0F1B2D] hover:bg-slate-50 inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60"
-            >
-              <Share2 className="w-3.5 h-3.5 text-[#9C7838]" />
-              Share File
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={handleDirectWhatsApp}
-            disabled={sharingWa}
-            className="min-h-[40px] px-3.5 py-1.5 rounded-lg bg-[#16A34A] text-white text-xs font-medium hover:bg-[#15803D] inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60"
-          >
-            <MessageCircle className="w-3.5 h-3.5" />
-            {sharingWa
-              ? 'Preparing...'
-              : waPhone
-                ? 'WhatsApp PDF'
-                : 'Send on WhatsApp'}
-          </button>
-        </div>
+        {shareHint ? (
+          <p className="text-[11px] font-medium text-[#7C4A03] bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+            {shareHint}
+          </p>
+        ) : (
+          <p className="text-[11px] text-slate-500 pt-1.5 border-t border-slate-100">
+            {supportsFileShare
+              ? 'Share PDF dabayein → WhatsApp chunein → sirf actual PDF document seedha WhatsApp mein attach hoga (message clipboard par copy ho jayega).'
+              : isInIframe
+                ? 'Direct PDF share AI Studio preview mein block hota hai — apna Vercel link phone Chrome mein khol kar Share PDF dabayein.'
+                : 'Desktop par direct file share allow nahi hota — PDF download hogi, bas WhatsApp mein 📎 → Document se attach kar dein.'}
+          </p>
+        )}
       </div>
 
       {/* ------------------------------------------------------------------- */}
