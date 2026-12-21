@@ -7,7 +7,9 @@ import {
   Package,
   Plus,
   Settings,
+  Users,
 } from 'lucide-react';
+import { CustomersView } from './components/CustomersView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { EstimatePreviewView } from './components/EstimatePreviewView';
 import { ItemsAdminView } from './components/ItemsAdminView';
@@ -556,9 +558,29 @@ function AppContent() {
     }
   };
 
+  const startQuoteForCustomer = (customer: Customer) => {
+    const empty = makeEmptyQuote(ownerId, settings);
+    setDraftQuote({
+      ...empty,
+      customerId: customer.id,
+      customerName: customer.name,
+      customerPhone: customer.phone,
+      customerEmail: customer.email,
+      projectName: customer.projectName,
+      customerAddress: customer.address,
+      customerGst: customer.gstNumber,
+    });
+    setDraftLines([]);
+    setIsExistingQuote(false);
+    setPreviewBundle(null);
+    setRoute('builder');
+    notify(`Started new quote for ${customer.name}.`, 'info');
+  };
+
   const navItems: Array<{ id: AppRoute; label: string; shortLabel: string; icon: typeof FilePlus2 }> = [
     { id: 'builder', label: 'Create Quote', shortLabel: 'Quote', icon: FilePlus2 },
     { id: 'quotations', label: 'Quotations', shortLabel: 'Saved', icon: Files },
+    { id: 'customers', label: 'Customers', shortLabel: 'Clients', icon: Users },
     { id: 'items', label: 'Items', shortLabel: 'Items', icon: Package },
     { id: 'settings', label: 'Settings', shortLabel: 'Settings', icon: Settings },
   ];
@@ -668,6 +690,27 @@ function AppContent() {
             onStatusChange={handleStatusChange}
             onDeleteQuote={handleDeleteSavedQuote}
           />
+        ) : route === 'customers' ? (
+          <CustomersView
+            ownerId={ownerId}
+            customers={customers}
+            quotations={quotations}
+            onCustomerSaved={(saved) =>
+              setCustomers((prev) =>
+                [...prev.filter((c) => c.id !== saved.id), saved].sort((a, b) =>
+                  a.name.localeCompare(b.name)
+                )
+              )
+            }
+            onCustomerDeleted={(customerId) => {
+              setCustomers((prev) => prev.filter((c) => c.id !== customerId));
+              if (draftQuote.customerId === customerId) {
+                setDraftQuote((prev) => ({ ...prev, customerId: '' }));
+              }
+            }}
+            onStartQuoteForCustomer={startQuoteForCustomer}
+            onNotify={notify}
+          />
         ) : route === 'items' ? (
           <ItemsAdminView
             ownerId={ownerId}
@@ -724,9 +767,9 @@ function AppContent() {
         ) : null}
       </main>
 
-      {/* MOBILE BOTTOM TAB NAVIGATION (compact 60px, fits well within 15% sticky cap with top bar) */}
+      {/* MOBILE BOTTOM TAB NAVIGATION (compact 5-tab bar) */}
       <nav className="no-print lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe">
-        <div className="grid grid-cols-4 h-[58px]">
+        <div className="grid grid-cols-5 h-[58px]">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = route === item.id || (route === 'preview' && item.id === 'builder');

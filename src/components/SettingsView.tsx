@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Check, ImagePlus, RotateCcw, Save } from 'lucide-react';
+import { getDefaultJaquarLogo } from '../lib/brandLogos';
 import { formatQuoteNumber } from '../lib/format';
 import { saveBrandAsset, saveCompanySettings } from '../lib/firestoreService';
 import { compressForFirestore } from '../lib/imageStore';
@@ -30,6 +31,7 @@ export function SettingsView({
   const [form, setForm] = useState<CompanySettings>(settings);
   const [saving, setSaving] = useState(false);
   const [uploadingAsset, setUploadingAsset] = useState<keyof BrandAssets | null>(null);
+  const defaultJaquarLogo = useMemo(() => getDefaultJaquarLogo(), []);
 
   const handleField = <K extends keyof CompanySettings>(key: K, value: CompanySettings[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -218,8 +220,8 @@ export function SettingsView({
               {
                 key: 'jaquarLogo' as const,
                 title: 'Jaquar Logo',
-                desc: 'Shown on cover & estimate pages.',
-                preview: brandAssets.jaquarLogo,
+                desc: 'Default logo included. Upload to replace.',
+                preview: brandAssets.jaquarLogo || defaultJaquarLogo,
               },
               {
                 key: 'coverImage' as const,

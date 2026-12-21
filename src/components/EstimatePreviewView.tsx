@@ -1,13 +1,13 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowLeft,
-  Check,
-  Copy,
   Download,
   Edit3,
   MessageCircle,
   Printer,
+  Share2,
 } from 'lucide-react';
+import { getDealerBrandLogos } from '../lib/brandLogos';
 import {
   addDaysFormatted,
   amountInWordsINR,
@@ -48,15 +48,48 @@ export function EstimatePreviewView({
 }: EstimatePreviewViewProps) {
   const [generatingPdf, setGeneratingPdf] = useState(false);
   const [sharingWa, setSharingWa] = useState(false);
-  const [copied, setCopied] = useState(false);
 
-  const shareUrl = `${window.location.origin}${window.location.pathname}?quote=${encodeURIComponent(estimate.shareId)}`;
+  const dealerLogos = useMemo(() => getDealerBrandLogos(), []);
+  const jaquarLogoSrc = brandAssets.jaquarLogo || dealerLogos.jaquar;
   const coverSrc = brandAssets.coverImage || DEFAULT_COVER_IMAGE;
   const validUntil = addDaysFormatted(estimate.quoteDate, estimate.validityDays);
+  const waPhone = cleanWhatsAppPhone(estimate.customerPhone);
+
+  const canShareFiles =
+    typeof navigator !== 'undefined' &&
+    typeof navigator.share === 'function' &&
+    typeof navigator.canShare === 'function';
 
   const notify = (msg: string, tone: 'info' | 'success' | 'error' = 'info') => {
     if (onNotify) onNotify(msg, tone);
   };
+
+  const triggerPdfDownload = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  };
+
+  const buildWaSummaryText = () =>
+    [
+      `Namaste ${estimate.customerName || 'Sir/Madam'},`,
+      '',
+      `Please find your Jaquar quotation from *${estimate.sellerFirmName}*:`,
+      `• Quotation No: *${estimate.quoteNumber}*`,
+      estimate.projectName ? `• Project: ${estimate.projectName}` : '',
+      `• Grand Total: *${formatINR(estimate.grandTotal)}*`,
+      `• Valid Until: ${validUntil}`,
+      '',
+      `Estimate PDF is ready to attach above.`,
+      `For any query, call us at ${estimate.sellerMobile}.`,
+    ]
+      .filter((line) => line !== '')
+      .join('\n');
 
   const handleDownloadPdf = async () => {
     setGeneratingPdf(true);
@@ -67,14 +100,7 @@ export function EstimatePreviewView({
         brandAssets,
         imageMap
       );
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      triggerPdfDownload(blob, filename);
       notify(`Downloaded ${filename}`, 'success');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'PDF generation failed.', 'error');
@@ -83,54 +109,19 @@ export function EstimatePreviewView({
     }
   };
 
-  const handleShareWhatsApp = async () => {
+  // Opens exact unsaved customer WhatsApp chat directly & downloads PDF ready to attach
+  const handleDirectWhatsApp = async () => {
     setSharingWa(true);
-    const waText = [
-      `Namaste ${estimate.customerName || 'Sir/Madam'},`,
-      '',
-      `Please find your Jaquar quotation from *${estimate.sellerFirmName}*:`,
-      `• Quotation No: *${estimate.quoteNumber}*`,
-      estimate.projectName ? `• Project: ${estimate.projectName}` : '',
-      `• Grand Total: *${formatINR(estimate.grandTotal)}*`,
-      `• Valid Until: ${validUntil}`,
-      '',
-      `View / Download Estimate PDF: ${shareUrl}`,
-      '',
-      `For any query, call us at ${estimate.sellerMobile}.`,
-    ]
-      .filter((line) => line !== '')
-      .join('\n');
-
+    const waText = buildWaSummaryText();
     try {
-      const { file } = await generateEstimatePdf(estimate, lines, brandAssets, imageMap);
-
-      // Mobile Web Share API: shares PDF file directly into WhatsApp where supported
-      const canShareFiles =
-        typeof navigator !== 'undefined' &&
-        typeof navigator.share === 'function' &&
-        typeof navigator.canShare === 'function' &&
-        navigator.canShare({ files: [file] });
-
-      if (canShareFiles) {
-        await navigator.share({
-          title: `Quotation ${estimate.quoteNumber}`,
-          text: waText,
-          files: [file],
-        });
-        notify('Shared estimate successfully.', 'success');
-        return;
-      }
-    } catch (err) {
-      if (err instanceof Error && err.name === 'AbortError') {
-        setSharingWa(false);
-        return;
-      }
-      // Fall through cleanly to wa.me link fallback
+      const { blob, filename } = await generateEstimatePdf(estimate, lines, brandAssets, imageMap);
+      triggerPdfDownload(blob, filename);
+    } catch {
+      // still open WhatsApp chat even if download fails
     }
 
-    const phone = cleanWhatsAppPhone(estimate.customerPhone);
-    const waUrl = phone
-      ? `https://wa.me/${phone}?text=${encodeURIComponent(waText)}`
+    const waUrl = waPhone
+      ? `https://wa.me/${waPhone}?text=${encodeURIComponent(waText)}`
       : `https://wa.me/?text=${encodeURIComponent(waText)}`;
     const link = document.createElement('a');
     link.href = waUrl;
@@ -139,18 +130,38 @@ export function EstimatePreviewView({
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    notify('Opening WhatsApp with quotation summary and share link.', 'info');
+
+    notify(
+      waPhone
+        ? 'PDF downloaded — attach it directly in the opened WhatsApp chat.'
+        : 'PDF downloaded — choose a contact in WhatsApp and attach the PDF.',
+      'success'
+    );
     setSharingWa(false);
   };
 
-  const handleCopyLink = async () => {
+  // Mobile native PDF file share sheet (attaches PDF directly to WhatsApp)
+  const handleNativeSharePdf = async () => {
+    setSharingWa(true);
+    const waText = buildWaSummaryText();
     try {
-      await navigator.clipboard.writeText(shareUrl);
-      setCopied(true);
-      notify('Shareable quotation link copied.', 'success');
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      notify('Could not copy link automatically.', 'error');
+      const { file } = await generateEstimatePdf(estimate, lines, brandAssets, imageMap);
+      if (canShareFiles && navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          title: `Quotation ${estimate.quoteNumber}`,
+          text: waText,
+          files: [file],
+        });
+        notify('PDF shared successfully.', 'success');
+      } else {
+        notify('Direct file share not supported on this browser — use WhatsApp PDF.', 'info');
+      }
+    } catch (err) {
+      if (!(err instanceof Error && err.name === 'AbortError')) {
+        notify('Could not open share sheet. Use WhatsApp PDF button instead.', 'error');
+      }
+    } finally {
+      setSharingWa(false);
     }
   };
 
@@ -194,14 +205,6 @@ export function EstimatePreviewView({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={handleCopyLink}
-            className="min-h-[40px] px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5 whitespace-nowrap"
-          >
-            {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-            {copied ? 'Copied' : 'Copy Link'}
-          </button>
-          <button
-            type="button"
             onClick={() => window.print()}
             className="hidden sm:inline-flex min-h-[40px] px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 items-center gap-1.5 whitespace-nowrap"
           >
@@ -217,114 +220,153 @@ export function EstimatePreviewView({
             <Download className="w-3.5 h-3.5 text-[#CCA96B]" />
             {generatingPdf ? 'Preparing PDF...' : 'Download PDF'}
           </button>
+          {canShareFiles && (
+            <button
+              type="button"
+              onClick={handleNativeSharePdf}
+              disabled={sharingWa}
+              className="sm:hidden min-h-[40px] px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-[#0F1B2D] hover:bg-slate-50 inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60"
+            >
+              <Share2 className="w-3.5 h-3.5 text-[#9C7838]" />
+              Share File
+            </button>
+          )}
           <button
             type="button"
-            onClick={handleShareWhatsApp}
+            onClick={handleDirectWhatsApp}
             disabled={sharingWa}
             className="min-h-[40px] px-3.5 py-1.5 rounded-lg bg-[#16A34A] text-white text-xs font-medium hover:bg-[#15803D] inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60"
           >
             <MessageCircle className="w-3.5 h-3.5" />
-            {sharingWa ? 'Sharing...' : 'Share on WhatsApp'}
+            {sharingWa
+              ? 'Preparing...'
+              : waPhone
+                ? 'WhatsApp PDF'
+                : 'Send on WhatsApp'}
           </button>
         </div>
       </div>
 
       {/* ------------------------------------------------------------------- */}
-      {/* A4 PAGE 1: JAQUAR-THEMED LUXURY COVER PAGE                          */}
+      {/* A4 PAGE 1: FULL-BLEED LIGHT ARCHITECTURAL COVER PAGE                */}
       {/* ------------------------------------------------------------------- */}
-      <article className="print-sheet relative mx-auto w-full max-w-[210mm] aspect-[210/297] bg-[#0F1B2D] shadow-lg overflow-hidden text-white flex flex-col justify-between">
+      <article className="print-sheet relative mx-auto w-full max-w-[210mm] aspect-[210/297] bg-[#FAF9F6] shadow-lg overflow-hidden text-[#0F1B2D] flex flex-col justify-between border border-slate-200">
+        {/* Full-bleed edge-to-edge bright sunlit luxury bathroom photograph */}
         <img
           src={coverSrc}
-          alt="Jaquar architectural bathware cover"
+          alt="Luxury sunlit bathware showroom cover"
           referrerPolicy="no-referrer"
           className="absolute inset-0 w-full h-full object-cover"
         />
-        {/* Measured scrims */}
-        <div className="absolute inset-0 bg-gradient-to-b from-[#09121F]/80 via-[#09121F]/28 to-[#09121F]/95" />
-        {/* Hairline gold architectural inset */}
-        <div className="absolute inset-3 sm:inset-5 border border-[#B89352]/70 pointer-events-none" />
 
-        {/* Top Logos */}
-        <div className="relative z-10 flex items-start justify-between p-6 sm:p-11">
-          {brandAssets.jaquarLogo ? (
-            <div className="bg-white rounded-md px-3 py-2 shadow-sm">
-              <img
-                src={brandAssets.jaquarLogo}
-                alt="Jaquar"
-                referrerPolicy="no-referrer"
-                className="h-8 sm:h-11 w-auto object-contain"
-              />
-            </div>
+        {/* Delicate light frosted scrims keeping the image bright & text crystal clear */}
+        <div className="absolute inset-0 bg-gradient-to-b from-[#FCFBF8]/88 via-[#FCFBF8]/10 to-[#FCFBF8]/94" />
+
+        {/* Top Navy + Gold Hairline */}
+        <div className="relative z-20">
+          <div className="h-1.5 bg-[#0F1B2D]" />
+          <div className="h-[3px] bg-[#B89352]" />
+        </div>
+
+        {/* Gold Architectural Frame Inset */}
+        <div className="absolute inset-3 sm:inset-4 border border-[#B89352]/85 pointer-events-none z-10" />
+        <div className="absolute inset-[15px] sm:inset-[21px] border border-[#D4C6AA]/70 pointer-events-none z-10" />
+
+        {/* Top Header Logos */}
+        <div className="relative z-20 mx-5 sm:mx-8 mt-2 px-2 sm:px-3 py-3 sm:py-4 border-b border-[#DDD6C7]/90 flex items-center justify-between gap-4">
+          {jaquarLogoSrc ? (
+            <img
+              src={jaquarLogoSrc}
+              alt="Jaquar"
+              referrerPolicy="no-referrer"
+              className="h-9 sm:h-12 w-auto object-contain rounded-sm"
+            />
           ) : (
             <div>
-              <p className="font-serif text-3xl sm:text-4xl font-semibold tracking-tight leading-none text-white">
-                Jaquar
-              </p>
-              <p className="mt-1 text-[9px] sm:text-[10px] tracking-[0.22em] text-[#CCA96B]">
+              <p className="font-serif text-2xl sm:text-3xl font-bold leading-none text-[#0F1B2D]">Jaquar</p>
+              <p className="mt-1 text-[8px] sm:text-[9px] tracking-[0.2em] text-slate-600">
                 COMPLETE BATHROOM SOLUTIONS
               </p>
             </div>
           )}
 
-          {brandAssets.sellerLogo && (
-            <div className="bg-white rounded-md px-3 py-2 shadow-sm">
-              <img
-                src={brandAssets.sellerLogo}
-                alt={estimate.sellerFirmName}
-                referrerPolicy="no-referrer"
-                className="h-8 sm:h-11 w-auto object-contain"
-              />
+          {brandAssets.sellerLogo ? (
+            <img
+              src={brandAssets.sellerLogo}
+              alt={estimate.sellerFirmName}
+              referrerPolicy="no-referrer"
+              className="h-9 sm:h-12 w-auto object-contain rounded-sm"
+            />
+          ) : (
+            <div className="text-right">
+              <p className="text-[8px] sm:text-[9px] font-semibold tracking-[0.18em] text-[#9C7838]">
+                AUTHORISED DEALER
+              </p>
+              <p className="font-serif text-sm sm:text-lg font-semibold text-[#0F1B2D] leading-tight">
+                {estimate.sellerFirmName}
+              </p>
             </div>
           )}
         </div>
 
-        {/* Lower Cover Title & Details */}
-        <div className="relative z-10 p-6 sm:p-11 space-y-5 sm:space-y-7">
+        {/* Center Open Breathing Space showing the bright bathroom showcase */}
+        <div className="flex-1" />
+
+        {/* Lower Editorial Title & Client Block on Bright Frosted Surface */}
+        <div className="relative z-20 px-7 sm:px-10 pb-7 sm:pb-10 pt-6 space-y-4 sm:space-y-5">
           <div>
-            <p className="text-[10px] sm:text-xs font-semibold tracking-[0.22em] text-[#CCA96B]">
+            <p className="text-[9px] sm:text-[11px] font-semibold tracking-[0.22em] text-[#9C7838]">
               OFFICIAL BATHWARE ESTIMATE
             </p>
-            <div className="w-12 h-[2px] bg-[#B89352] mt-2 mb-3 sm:mb-4" />
-            <h1 className="font-serif text-3xl sm:text-5xl font-semibold leading-tight text-white">
+            <div className="w-12 h-[2px] bg-[#B89352] mt-1.5 mb-2.5" />
+            <h1 className="font-serif text-3xl sm:text-5xl font-semibold leading-tight text-[#0F1B2D]">
               Quotation / Estimate
             </h1>
             {estimate.projectName && (
-              <p className="mt-2 text-sm sm:text-lg text-[#E8DFCB] font-light">
-                {estimate.projectName}
+              <p className="mt-1.5 text-sm sm:text-base text-[#7C602E] font-medium">
+                Project: {estimate.projectName}
               </p>
             )}
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 pt-5 border-t border-white/25">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4 p-4 sm:p-5 rounded-lg bg-white/95 border border-[#DAD6CD] shadow-xs">
             <div className="col-span-2 sm:col-span-1">
-              <p className="text-[9px] sm:text-[10px] tracking-[0.16em] text-slate-300">PREPARED FOR</p>
-              <p className="mt-1 text-sm sm:text-base font-semibold text-white">
+              <p className="text-[9px] sm:text-[10px] font-semibold tracking-[0.16em] text-[#9C7838]">
+                PREPARED FOR
+              </p>
+              <p className="mt-1 text-sm sm:text-base font-semibold text-[#0F1B2D]">
                 {estimate.customerName || 'Valued Customer'}
               </p>
               {estimate.customerPhone && (
-                <p className="text-[11px] text-slate-300 font-mono">Ph: {estimate.customerPhone}</p>
+                <p className="text-[11px] text-slate-600 font-mono">Ph: {estimate.customerPhone}</p>
               )}
             </div>
             <div>
-              <p className="text-[9px] sm:text-[10px] tracking-[0.16em] text-slate-300">QUOTATION NO.</p>
-              <p className="mt-1 font-mono text-xs sm:text-sm font-semibold text-white">
+              <p className="text-[9px] sm:text-[10px] font-semibold tracking-[0.16em] text-[#9C7838]">
+                QUOTATION NO.
+              </p>
+              <p className="mt-1 font-mono text-xs sm:text-sm font-semibold text-[#0F1B2D]">
                 {estimate.quoteNumber}
               </p>
             </div>
             <div>
-              <p className="text-[9px] sm:text-[10px] tracking-[0.16em] text-slate-300">DATE</p>
-              <p className="mt-1 font-mono text-xs sm:text-sm font-semibold text-white">
+              <p className="text-[9px] sm:text-[10px] font-semibold tracking-[0.16em] text-[#9C7838]">
+                DATE
+              </p>
+              <p className="mt-1 font-mono text-xs sm:text-sm font-semibold text-[#0F1B2D]">
                 {formatDateIndian(estimate.quoteDate)}
               </p>
             </div>
           </div>
 
-          <div className="pt-4 border-t border-[#B89352]/60">
-            <p className="text-[9px] sm:text-[10px] tracking-[0.16em] text-[#CCA96B]">PREPARED BY</p>
-            <p className="mt-1 font-serif text-lg sm:text-xl font-semibold text-white">
+          <div className="pt-3.5 border-t border-[#B89352]/70">
+            <p className="text-[9px] sm:text-[10px] font-semibold tracking-[0.16em] text-[#9C7838]">
+              PREPARED BY
+            </p>
+            <p className="mt-0.5 font-serif text-lg sm:text-xl font-semibold text-[#0F1B2D]">
               {estimate.sellerFirmName}
             </p>
-            <p className="mt-0.5 text-[11px] sm:text-xs text-slate-200">
+            <p className="mt-0.5 text-[11px] sm:text-xs text-slate-700">
               {estimate.sellerAddress} · Mobile: {estimate.sellerMobile}
               {estimate.sellerGst ? ` · GSTIN: ${estimate.sellerGst}` : ''}
             </p>
@@ -362,9 +404,9 @@ export function EstimatePreviewView({
             </div>
 
             <div className="text-right shrink-0">
-              {brandAssets.jaquarLogo ? (
+              {jaquarLogoSrc ? (
                 <img
-                  src={brandAssets.jaquarLogo}
+                  src={jaquarLogoSrc}
                   alt="Jaquar"
                   referrerPolicy="no-referrer"
                   className="h-8 w-auto object-contain ml-auto"
@@ -601,6 +643,36 @@ export function EstimatePreviewView({
                     <p className="font-semibold text-[#0F1B2D]">Authorised Signatory</p>
                   </div>
                 </div>
+              </div>
+            </div>
+
+            {/* Authorised Dealer For Brands Section (Last Page) */}
+            <div className="mt-5 p-4 rounded-lg bg-[#F8F7F3] border border-[#DCD6C8] space-y-2.5">
+              <p className="text-center text-[10px] font-semibold tracking-[0.2em] text-[#9C7838]">
+                AUTHORISED DEALER FOR
+              </p>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                {[
+                  { name: 'Jaquar', img: jaquarLogoSrc },
+                  { name: 'Orient Tiles', img: dealerLogos.orientTiles },
+                  { name: 'Varmora Tiles', img: dealerLogos.varmora },
+                  { name: 'Hindware', img: dealerLogos.hindware },
+                ].map((brand) => (
+                  <div
+                    key={brand.name}
+                    className="bg-white border border-slate-200 rounded-md px-2 py-2 flex items-center justify-center h-14"
+                  >
+                    {brand.img ? (
+                      <img
+                        src={brand.img}
+                        alt={brand.name}
+                        className="max-h-10 w-auto object-contain"
+                      />
+                    ) : (
+                      <span className="text-xs font-semibold text-[#0F1B2D]">{brand.name}</span>
+                    )}
+                  </div>
+                ))}
               </div>
             </div>
           </div>

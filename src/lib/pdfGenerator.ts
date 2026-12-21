@@ -8,6 +8,7 @@ import {
   formatIndianNumber,
   formatPdfINR,
 } from './format';
+import { getDealerBrandLogos } from './brandLogos';
 import { urlToDataUrl } from './imageStore';
 import {
   DEFAULT_COVER_IMAGE,
@@ -53,149 +54,178 @@ export async function generateEstimatePdf(
   const pageH = doc.internal.pageSize.getHeight(); // 297mm
   const marginX = 12;
 
-  // Resolve images safely for jsPDF embedding
+  // Resolve images safely for jsPDF embedding (built-in logos auto-populate!)
+  const dealerLogos = getDealerBrandLogos();
   const [coverData, sellerLogoData, jaquarLogoData] = await Promise.all([
-    urlToDataUrl(brandAssets.coverImage || DEFAULT_COVER_IMAGE, 1400, 0.82),
+    urlToDataUrl(brandAssets.coverImage || DEFAULT_COVER_IMAGE, 1400, 0.84),
     brandAssets.sellerLogo ? urlToDataUrl(brandAssets.sellerLogo, 400, 0.85) : Promise.resolve(null),
-    brandAssets.jaquarLogo ? urlToDataUrl(brandAssets.jaquarLogo, 400, 0.85) : Promise.resolve(null),
+    brandAssets.jaquarLogo
+      ? urlToDataUrl(brandAssets.jaquarLogo, 400, 0.85)
+      : Promise.resolve(dealerLogos.jaquar || null),
   ]);
 
   // -------------------------------------------------------------------------
-  // PAGE 1: JAQUAR-THEMED ARCHITECTURAL COVER PAGE
+  // PAGE 1: FULL-BLEED LIGHT ARCHITECTURAL COVER PAGE
   // -------------------------------------------------------------------------
-  doc.setFillColor(...NAVY);
+  doc.setFillColor(250, 249, 246);
   doc.rect(0, 0, pageW, pageH, 'F');
 
+  // Full-bleed edge-to-edge sunlit bathroom showcase photo
   if (coverData) {
     try {
       doc.addImage(coverData, detectImageFormat(coverData), 0, 0, pageW, pageH, undefined, 'FAST');
     } catch {
-      // keep solid navy background
+      // keep clean ivory background
     }
   }
 
-  // Dark editorial scrim bands for crisp legibility (using translucent GState)
-  const drawOverlay = (y: number, h: number, opacity: number) => {
+  // Translucent light white/ivory scrims so text & logos stay razor sharp while keeping photo bright
+  const drawLightOverlay = (y: number, h: number, opacity: number) => {
     doc.saveGraphicsState();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     doc.setGState(new (doc as any).GState({ opacity }));
-    doc.setFillColor(9, 18, 31);
+    doc.setFillColor(252, 251, 248);
     doc.rect(0, y, pageW, h, 'F');
     doc.restoreGraphicsState();
   };
 
-  drawOverlay(0, 62, 0.72);
-  drawOverlay(62, 118, 0.32);
-  drawOverlay(180, pageH - 180, 0.88);
+  drawLightOverlay(0, 44, 0.86);
+  drawLightOverlay(44, 118, 0.08);
+  drawLightOverlay(162, pageH - 162, 0.90);
 
-  // Subtle gold architectural frame inset
+  // Subtle top navy & gold accent bars
+  doc.setFillColor(...NAVY);
+  doc.rect(0, 0, pageW, 3.2, 'F');
+  doc.setFillColor(...GOLD);
+  doc.rect(0, 3.2, pageW, 0.9, 'F');
+
+  // Crisp gold double-border inset frame
   doc.setDrawColor(...GOLD);
-  doc.setLineWidth(0.35);
+  doc.setLineWidth(0.45);
   doc.rect(10, 10, pageW - 20, pageH - 20);
+  doc.setDrawColor(210, 198, 174);
+  doc.setLineWidth(0.2);
+  doc.rect(12, 12, pageW - 24, pageH - 24);
 
-  // Top Header: Jaquar Logo (left) & Seller Logo (right)
+  // Top Header Row: Jaquar Logo (left) & Seller Logo (right)
+  doc.setDrawColor(222, 216, 204);
+  doc.setLineWidth(0.25);
+  doc.line(18, 41, pageW - 18, 41);
+
   if (jaquarLogoData) {
     try {
-      doc.setFillColor(255, 255, 255);
-      doc.roundedRect(18, 18, 42, 16, 1.5, 1.5, 'F');
-      doc.addImage(jaquarLogoData, detectImageFormat(jaquarLogoData), 20, 19.5, 38, 13, undefined, 'FAST');
+      doc.addImage(jaquarLogoData, detectImageFormat(jaquarLogoData), 18, 17.5, 48, 14.5, undefined, 'FAST');
     } catch {
-      // fallback text below
+      doc.setTextColor(...NAVY);
+      doc.setFont('times', 'bold');
+      doc.setFontSize(22);
+      doc.text('Jaquar', 18, 29);
     }
   } else {
-    doc.setTextColor(255, 255, 255);
+    doc.setTextColor(...NAVY);
     doc.setFont('times', 'bold');
     doc.setFontSize(22);
-    doc.text('Jaquar', 18, 30);
+    doc.text('Jaquar', 18, 28);
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.5);
-    doc.setTextColor(220, 200, 155);
-    doc.text('COMPLETE BATHROOM SOLUTIONS', 18, 35.5);
+    doc.setFontSize(7.2);
+    doc.setTextColor(...SLATE_TEXT);
+    doc.text('COMPLETE BATHROOM SOLUTIONS', 18, 33.5);
   }
 
   if (sellerLogoData) {
     try {
-      doc.setFillColor(255, 255, 255);
-      doc.roundedRect(pageW - 58, 18, 40, 16, 1.5, 1.5, 'F');
-      doc.addImage(sellerLogoData, detectImageFormat(sellerLogoData), pageW - 56, 19.5, 36, 13, undefined, 'FAST');
+      doc.addImage(sellerLogoData, detectImageFormat(sellerLogoData), pageW - 60, 17.5, 42, 14.5, undefined, 'FAST');
     } catch {
       // skip
     }
+  } else {
+    doc.setTextColor(...GOLD);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.8);
+    doc.text('AUTHORISED DEALER', pageW - 18, 22.5, { align: 'right' });
+    doc.setTextColor(...NAVY);
+    doc.setFont('times', 'bold');
+    doc.setFontSize(12);
+    doc.text(estimate.sellerFirmName, pageW - 18, 29, { align: 'right', maxWidth: 92 });
   }
 
-  // Cover Center / Lower Title Block
-  doc.setDrawColor(...GOLD);
-  doc.setLineWidth(0.6);
-  doc.line(18, 196, 46, 196);
-
+  // Editorial Title Block on Bright Translucent Lower Panel
   doc.setTextColor(...GOLD);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
-  doc.text('OFFICIAL BATHWARE ESTIMATE', 18, 192);
+  doc.text('OFFICIAL BATHWARE ESTIMATE', 18, 176);
 
-  doc.setTextColor(255, 255, 255);
+  doc.setDrawColor(...GOLD);
+  doc.setLineWidth(0.7);
+  doc.line(18, 179.5, 44, 179.5);
+
+  doc.setTextColor(...NAVY);
   doc.setFont('times', 'bold');
   doc.setFontSize(34);
-  doc.text('Quotation / Estimate', 18, 211);
+  doc.text('Quotation / Estimate', 18, 194);
 
   if (estimate.projectName) {
-    doc.setTextColor(235, 224, 198);
+    doc.setTextColor(124, 96, 46);
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(13);
-    doc.text(estimate.projectName, 18, 221);
+    doc.setFontSize(12.5);
+    doc.text(`Project: ${estimate.projectName}`, 18, 203.5);
   }
 
-  // Structured Client & Reference strip on Cover
-  const refY = 234;
-  doc.setDrawColor(90, 108, 130);
-  doc.setLineWidth(0.25);
-  doc.line(18, refY, pageW - 18, refY);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.5);
-  doc.setTextColor(186, 198, 214);
-  doc.text('PREPARED FOR', 18, refY + 7);
-  doc.text('QUOTATION NO.', 112, refY + 7);
-  doc.text('DATE', 158, refY + 7);
+  // Clean Light Reference Card (high-contrast dark text)
+  const refY = 213;
+  doc.setFillColor(255, 255, 255);
+  doc.setDrawColor(218, 214, 205);
+  doc.setLineWidth(0.3);
+  doc.roundedRect(18, refY, pageW - 36, 27, 1.8, 1.8, 'FD');
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(12);
-  doc.setTextColor(255, 255, 255);
-  doc.text(estimate.customerName || 'Valued Customer', 18, refY + 13.5, { maxWidth: 88 });
+  doc.setFontSize(7.2);
+  doc.setTextColor(...GOLD);
+  doc.text('PREPARED FOR', 24, refY + 7.5);
+  doc.text('QUOTATION NO.', 112, refY + 7.5);
+  doc.text('DATE', 158, refY + 7.5);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11.5);
+  doc.setTextColor(...NAVY);
+  doc.text(estimate.customerName || 'Valued Customer', 24, refY + 14.5, { maxWidth: 82 });
   doc.setFontSize(10.5);
-  doc.text(estimate.quoteNumber, 112, refY + 13.5);
-  doc.text(formatDateIndian(estimate.quoteDate), 158, refY + 13.5);
+  doc.text(estimate.quoteNumber, 112, refY + 14.5);
+  doc.text(formatDateIndian(estimate.quoteDate), 158, refY + 14.5);
 
   if (estimate.customerPhone) {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.5);
-    doc.setTextColor(210, 218, 228);
-    doc.text(`Ph: ${estimate.customerPhone}`, 18, refY + 19.5);
+    doc.setTextColor(...SLATE_TEXT);
+    doc.text(`Ph: ${estimate.customerPhone}`, 24, refY + 21);
   }
 
-  // Bottom Seller Footer on Cover
+  // Bottom Seller Footer on Light Cover
   doc.setDrawColor(...GOLD);
-  doc.setLineWidth(0.25);
-  doc.line(18, 261, pageW - 18, 261);
+  doc.setLineWidth(0.35);
+  doc.line(18, 254, pageW - 18, 254);
 
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.5);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.2);
   doc.setTextColor(...GOLD);
-  doc.text('PREPARED BY', 18, 267.5);
+  doc.text('PREPARED BY', 18, 261);
 
   doc.setFont('times', 'bold');
-  doc.setFontSize(13);
-  doc.setTextColor(255, 255, 255);
-  doc.text(estimate.sellerFirmName, 18, 273.5);
+  doc.setFontSize(14);
+  doc.setTextColor(...NAVY);
+  doc.text(estimate.sellerFirmName, 18, 268);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.setTextColor(212, 220, 230);
+  doc.setFontSize(8.3);
+  doc.setTextColor(...SLATE_TEXT);
   const addrLine = `${estimate.sellerAddress}  ·  Mobile: ${estimate.sellerMobile}`;
-  doc.text(addrLine, 18, 279, { maxWidth: pageW - 36 });
+  doc.text(addrLine, 18, 274, { maxWidth: pageW - 36 });
 
   if (estimate.sellerGst) {
-    doc.text(`GSTIN: ${estimate.sellerGst}`, 18, 283.5);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.8);
+    doc.setTextColor(...NAVY);
+    doc.text(`GSTIN: ${estimate.sellerGst}`, 18, 280);
   }
 
   // -------------------------------------------------------------------------
@@ -566,6 +596,60 @@ export async function generateEstimatePdf(
   doc.setFontSize(7.2);
   doc.setTextColor(...NAVY);
   doc.text('Authorised Signatory', pageW - marginX, sigY + 17, { align: 'right' });
+
+  // Authorised Dealer Brands Strip on the LAST page
+  let brandY = sigY + 25;
+  if (brandY > pageH - 42) {
+    doc.addPage();
+    drawPageHeader();
+    brandY = 30;
+  }
+
+  doc.setFillColor(248, 247, 243);
+  doc.setDrawColor(220, 214, 200);
+  doc.setLineWidth(0.25);
+  doc.roundedRect(marginX, brandY, pageW - marginX * 2, 26, 1.5, 1.5, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.6);
+  doc.setTextColor(...GOLD);
+  doc.text('AUTHORISED DEALER FOR', pageW / 2, brandY + 5, { align: 'center' });
+
+  const brands = [
+    { name: 'Jaquar', img: jaquarLogoData || dealerLogos.jaquar },
+    { name: 'Orient Tiles', img: dealerLogos.orientTiles },
+    { name: 'Varmora Tiles', img: dealerLogos.varmora },
+    { name: 'Hindware', img: dealerLogos.hindware },
+  ];
+  const innerW = pageW - marginX * 2 - 8;
+  const slotGap = 4;
+  const slotW = (innerW - slotGap * 3) / 4;
+  const slotY = brandY + 7.5;
+  const slotH = 15;
+
+  brands.forEach((b, idx) => {
+    const bx = marginX + 4 + idx * (slotW + slotGap);
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(228, 226, 220);
+    doc.setLineWidth(0.2);
+    doc.roundedRect(bx, slotY, slotW, slotH, 1.2, 1.2, 'FD');
+
+    if (b.img) {
+      try {
+        doc.addImage(b.img, detectImageFormat(b.img), bx + 2, slotY + 1.8, slotW - 4, slotH - 3.6, undefined, 'FAST');
+      } catch {
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.5);
+        doc.setTextColor(...NAVY);
+        doc.text(b.name, bx + slotW / 2, slotY + 8.5, { align: 'center' });
+      }
+    } else {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.5);
+      doc.setTextColor(...NAVY);
+      doc.text(b.name, bx + slotW / 2, slotY + 8.5, { align: 'center' });
+    }
+  });
 
   // Page Numbers on Pages 2..N
   const totalPages = doc.getNumberOfPages();

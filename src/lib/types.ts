@@ -2,7 +2,7 @@ export type DiscountType = 'percent' | 'flat';
 
 export type QuoteStatus = 'Draft' | 'Sent' | 'Accepted' | 'Rejected';
 
-export type AppRoute = 'builder' | 'quotations' | 'items' | 'settings' | 'preview';
+export type AppRoute = 'builder' | 'quotations' | 'customers' | 'items' | 'settings' | 'preview';
 
 export const STANDARD_SECTIONS = [
   'Faucets',
@@ -198,7 +198,7 @@ export interface QuoteTotals {
   grandTotal: number;
 }
 
-export const DEFAULT_COVER_IMAGE = '/src/assets/images/jaquar_cover_bathroom_1797760157475.jpg';
+export const DEFAULT_COVER_IMAGE = '/src/assets/images/light_cover_bathware_1797859014705.jpg';
 export const LOGIN_HERO_IMAGE = '/src/assets/images/showroom_login_hero_1797760158863.jpg';
 
 export const SECTION_FALLBACK_IMAGES: Record<string, string> = {

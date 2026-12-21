@@ -96,7 +96,7 @@ export function QuotationBuilderView({
   const [modalQty, setModalQty] = useState('1');
   const [modalPrice, setModalPrice] = useState('');
   const [modalDiscType, setModalDiscType] = useState<DiscountType>('percent');
-  const [modalDiscVal, setModalDiscVal] = useState('0');
+  const [modalDiscVal, setModalDiscVal] = useState('');
   const [modalNote, setModalNote] = useState('');
 
   // Quick customer save toggle
@@ -192,7 +192,7 @@ export function QuotationBuilderView({
     setModalQty('1');
     setModalPrice(item.mrp && item.mrp > 0 ? String(item.mrp) : '');
     setModalDiscType('percent');
-    setModalDiscVal('0');
+    setModalDiscVal('');
     setModalNote('');
   };
 
@@ -217,7 +217,7 @@ export function QuotationBuilderView({
     setModalQty(String(line.qty));
     setModalPrice(String(line.unitRate));
     setModalDiscType(line.discountType);
-    setModalDiscVal(String(line.discountValue));
+    setModalDiscVal(line.discountValue > 0 ? String(line.discountValue) : '');
     setModalNote(line.note);
   };
 
@@ -670,7 +670,8 @@ export function QuotationBuilderView({
                     type="number"
                     min={0}
                     step="0.5"
-                    value={line.discountValue}
+                    value={line.discountValue || ''}
+                    placeholder="0"
                     onChange={(e) => updateLineDiscountInline(idx, line.discountType, e.target.value)}
                     className="w-12 h-7 px-1 text-right text-xs font-mono focus:outline-none tabular-nums"
                   />
@@ -1313,6 +1314,7 @@ export function QuotationBuilderView({
                     step="0.5"
                     value={modalDiscVal}
                     onChange={(e) => setModalDiscVal(e.target.value)}
+                    placeholder={modalDiscType === 'percent' ? 'e.g. 15' : 'e.g. 500'}
                     className="flex-1 min-h-[44px] px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg"
                   />
                 </div>

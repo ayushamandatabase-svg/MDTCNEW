@@ -446,6 +446,14 @@ export async function saveCustomer(
   }
 }
 
+export async function deleteCustomer(customerId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'customers', customerId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `customers/${customerId}`);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Quotations & Lines
 // ---------------------------------------------------------------------------
